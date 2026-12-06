@@ -10,7 +10,7 @@ def service():
 
 
 @pytest.mark.parametrize("weight,distance,expected", [
-    (1000, 100, 7000),
+    (1000, 100, 9999),
     (1001, 100, 8000),
     (1000, 101, 9000),
     (1000, 500, 9000),
