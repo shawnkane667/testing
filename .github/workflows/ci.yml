@@ -1,0 +1,118 @@
+name: Lab 9 - CI Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-package
+          path: dist/
+
+  unit:
+    name: Unit tests
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: python -m pip install -e ".[lab6]"
+      - name: Run unit tests
+        run: |
+          mkdir -p test-results
+          python -m pytest -v tests/test_unit.py --junitxml=test-results/unit.xml
+      - name: Upload unit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-report
+          path: test-results/unit.xml
+          if-no-files-found: warn
+
+  integration:
+    name: Integration tests
+    needs: unit
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: delivery_variant07_test
+          POSTGRES_USER: delivery_student
+          POSTGRES_PASSWORD: ci_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U delivery_student -d delivery_variant07_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DB_HOST: localhost
+      DB_PORT: '5432'
+      DB_NAME: delivery_variant07_test
+      DB_USER: delivery_student
+      DB_PASSWORD: ci_test_password
+      PGPASSWORD: ci_test_password
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: python -m pip install -e ".[lab6]"
+      - name: Create database tables
+        run: psql -h localhost -U "$DB_USER" -d "$DB_NAME" -f migrations/V1__create_tables.sql
+      - name: Run integration tests
+        run: |
+          mkdir -p test-results
+          python -m pytest -v tests/test_environment.py tests/test_integration.py -m "not intentional_fail" --junitxml=test-results/integration.xml
+      - name: Upload integration report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-report
+          path: test-results/integration.xml
+          if-no-files-found: warn
+
+  api:
+    name: REST API tests
+    needs: integration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: python -m pip install -e ".[lab6]"
+      - name: Run REST API tests with Testcontainers
+        run: |
+          mkdir -p test-results
+          python -m pytest -v tests/test_lab6_api.py --junitxml=test-results/api.xml
+      - name: Upload API report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-report
+          path: test-results/api.xml
+          if-no-files-found: warn
